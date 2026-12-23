@@ -318,7 +318,8 @@ function L(k){var v=(D[LANG]||D.fr)[k];if(v===undefined)v=D.fr[k];return typeof 
     try{
       var h={Authorization:"Bearer "+await token()};
       var r=await fetch(DOC,{headers:h,cache:"no-store"}),remote=null,ver="";
-      if(r.ok){var j=await r.json();ver=j.updateTime;remote=JSON.parse(j.fields.data.stringValue)}
+      if(r.ok){var j=await r.json();ver=j.updateTime;remote=JSON.parse(j.fields.data.stringValue);
+        for(var i=1;i<(remote.parts||1);i++){var q=await fetch(DOC+"/parts/p"+i,{headers:h,cache:"no-store"});if(!q.ok)throw new Error(q.status);remote.items=remote.items.concat(JSON.parse((await q.json()).fields.data.stringValue))}}
       else if(r.status!==404)throw new Error(r.status);
       var base=lg(KEY+":base");
       var dirty=lg(KEY+":dirty")==="1"||(base===null&&(items.length>0||clients.length>0||trash.length>0||sms!==null));
@@ -330,9 +331,13 @@ function L(k){var v=(D[LANG]||D.fr)[k];if(v===undefined)v=D.fr[k];return typeof 
       if(dirty){
         var rev=lg(KEY+":rev");
         h["Content-Type"]="application/json";
-        var w=await fetch(DOC,{method:"PATCH",headers:h,body:JSON.stringify({fields:{data:{stringValue:JSON.stringify({items:items,clients:clients,trash:trash,sms:sms})}}})});
+        var P=2000,k=Math.max(1,Math.ceil(items.length/P)),nm=DOC.split("/v1/")[1];
+        var val=function(o){return {data:{stringValue:JSON.stringify(o)}}};
+        var writes=[{update:{name:nm,fields:val({items:items.slice(0,P),clients:clients,trash:trash,sms:sms,parts:k,at:Date.now()})}}];
+        for(var n=1;n<k;n++)writes.push({update:{name:nm+"/parts/p"+n,fields:val(items.slice(n*P,(n+1)*P))}});
+        var w=await fetch(DOC.split("/users/")[0]+":commit",{method:"POST",headers:h,body:JSON.stringify({writes:writes})});
         if(!w.ok)throw new Error(w.status);
-        ls(KEY+":base",(await w.json()).updateTime);
+        ls(KEY+":base",(await w.json()).commitTime);
         if(lg(KEY+":rev")===rev)ls(KEY+":dirty","0");else again=true;
       }
       show("s_ok");
